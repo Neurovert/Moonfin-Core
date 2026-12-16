@@ -414,34 +414,159 @@ class SiloWatchPartyManager extends ChangeNotifier {
     return done;
   }
 
-  /// Movies in the library matching [query], for the host to put up.
+  /// Key [searchMovies] adds to each result: the name of the library the
+  /// copy lives in, so a 1080p and a 4K copy of one film can be told apart.
+  static const libraryNameKey = 'MoonfinLibraryName';
+
+  /// Library id to name for the movie libraries, loaded once per room and
+  /// dropped when the room is left.
+  Future<Map<String, String>>? _movieLibraries;
+
+  Future<Map<String, String>> _loadMovieLibraries(MediaServerClient client) =>
+      _movieLibraries ??= () async {
+        try {
+          final views = await client.userViewsApi.getUserViews();
+          return {
+            for (final view in views['Items'] as List? ?? const [])
+              if (view is Map<String, dynamic> &&
+                  view['Id'] is String &&
+                  view['Name'] is String &&
+                  // Movie libraries and mixed ones; a null type is a mixed
+                  // library on Jellyfin.
+                  const {
+                    null,
+                    '',
+                    'movies',
+                    'mixed',
+                  }.contains(view['CollectionType']?.toString().toLowerCase()))
+                view['Id'] as String: view['Name'] as String,
+          };
+        } catch (_) {
+          return const <String, String>{};
+        }
+      }();
+
+  /// Movies in the library matching [query], for the host to put up. Each
+  /// result carries what [movieDetail] needs: its year, the resolution of its
+  /// copies and (under [libraryNameKey]) its library's name.
+  ///
+  /// One search per movie library (there are usually two to four, all started
+  /// at once and capped at 20 hits each), because Jellyfin does not tell an
+  /// item which library it is in. A server with no usable library list gets
+  /// the one search over everything, without library names.
   Future<List<Map<String, dynamic>>> searchMovies(String query) async {
     final client = _client;
     if (client == null || query.trim().isEmpty) return const [];
-    final response = await client.itemsApi.getItems(
-      searchTerm: query.trim(),
-      includeItemTypes: const ['Movie'],
-      recursive: true,
-      limit: 20,
-      fields: 'ProductionYear',
-    );
+    const fields = 'ProductionYear,MediaSources,MediaStreams';
+    Future<List<Map<String, dynamic>>> search(String? parentId) async {
+      final response = await client.itemsApi.getItems(
+        searchTerm: query.trim(),
+        includeItemTypes: const ['Movie'],
+        recursive: true,
+        limit: 20,
+        parentId: parentId,
+        fields: fields,
+      );
+      return [
+        for (final item in response['Items'] as List? ?? const [])
+          if (item is Map<String, dynamic> && item['Id'] is String) item,
+      ];
+    }
+
+    final libraries = await _loadMovieLibraries(client);
+    if (libraries.isEmpty) return search(null);
+    final perLibrary = await Future.wait([
+      for (final entry in libraries.entries)
+        search(entry.key).then(
+          (items) => [
+            for (final item in items) {...item, libraryNameKey: entry.value},
+          ],
+          // One library failing leaves the others' hits.
+          onError: (_) => const <Map<String, dynamic>>[],
+        ),
+    ]);
+    final seen = <String>{};
     return [
-      for (final item in response['Items'] as List? ?? const [])
-        if (item is Map<String, dynamic> && item['Id'] is String) item,
+      for (final items in perLibrary)
+        for (final item in items)
+          if (seen.add(item['Id'] as String)) item,
     ];
+  }
+
+  /// A resolution label for a video of [width] x [height] pixels: 4K, 1080p,
+  /// 720p, or the height for anything smaller. The width decides where it
+  /// can, since a wide film is letterboxed (1920x800 is still 1080p).
+  static String? resolutionLabel(int? width, int? height) {
+    if ((width == null || width <= 0) && (height == null || height <= 0)) {
+      return null;
+    }
+    final w = width ?? 0;
+    final h = height ?? 0;
+    if (w >= 3200 || h >= 2000) return '4K';
+    if (w >= 2400 || h >= 1300) return '1440p';
+    if (w >= 1800 || h >= 1000) return '1080p';
+    if (w >= 1200 || h >= 700) return '720p';
+    return h > 0 ? '${h}p' : 'SD';
+  }
+
+  /// The resolutions of a movie's copies, best first, without repeats
+  /// ("4K", "1080p"). Reads each media source's video stream, or the item's
+  /// own Width and Height when no streams came with it.
+  static List<String> movieResolutions(Map<String, dynamic> movie) {
+    int? number(Object? v) => v is num ? v.toInt() : null;
+    final labels = <String>[];
+    void add(int? width, int? height) {
+      final label = resolutionLabel(width, height);
+      if (label != null && !labels.contains(label)) labels.add(label);
+    }
+
+    for (final source in movie['MediaSources'] as List? ?? const []) {
+      if (source is! Map<String, dynamic>) continue;
+      final video = streamsOf(source, 'Video');
+      if (video.isEmpty) continue;
+      add(number(video.first['Width']), number(video.first['Height']));
+    }
+    if (labels.isEmpty) {
+      final video = streamsOf(movie, 'Video');
+      if (video.isNotEmpty) {
+        add(number(video.first['Width']), number(video.first['Height']));
+      } else {
+        add(number(movie['Width']), number(movie['Height']));
+      }
+    }
+    const order = ['4K', '1440p', '1080p', '720p'];
+    int rank(String l) {
+      final i = order.indexOf(l);
+      return i < 0 ? order.length : i;
+    }
+
+    return labels..sort((a, b) => rank(a).compareTo(rank(b)));
+  }
+
+  /// What tells one copy of a film from another in the lobby, like
+  /// `2026 · 1080p · Filmy 1080p`: the year, the resolution(s) and the name
+  /// of the library. Null when there is none of them.
+  static String? movieDetail(Map<String, dynamic> movie) {
+    final parts = [
+      if (movie['ProductionYear'] case final Object year) '$year',
+      if (movieResolutions(movie).join(' / ') case final r when r.isNotEmpty)
+        r,
+      if (movie[libraryNameKey] case final String name when name.isNotEmpty)
+        name,
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   /// Host: puts a movie (a Moonfin item map) up for the vote.
   Future<bool> suggestMovie(Map<String, dynamic> movie) =>
       _roomCall((api, id, token) async {
-        final year = movie['ProductionYear'];
         await api.suggest(
           id,
           token,
           suggestionId: const Uuid().v4(),
           contentId: movie['Id'] as String,
           title: movie['Name'] as String? ?? '',
-          subtitle: year == null ? null : '$year',
+          subtitle: movieDetail(movie),
         );
         await _loadSuggestions();
       });
@@ -1529,6 +1654,7 @@ class SiloWatchPartyManager extends ChangeNotifier {
     _room = null;
     _roomToken = null;
     _client = null;
+    _movieLibraries = null;
     _backend = null;
     _chat.clear();
     _waitingSince = null;

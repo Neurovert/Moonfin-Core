@@ -191,4 +191,76 @@ void main() {
     getIt.registerSingleton<MediaServerClient>(emby);
     expect(manager.activeSiloClient, isNull);
   });
+
+  group('lobby movie detail', () {
+    Map<String, dynamic> movie({
+      Object? year = 2026,
+      List<List<int>> videos = const [],
+      String? library,
+    }) => {
+      'Id': 'm1',
+      'Name': 'Film',
+      'ProductionYear': ?year,
+      'MediaSources': [
+        for (final (i, v) in videos.indexed)
+          {
+            'Id': 's$i',
+            'MediaStreams': [
+              {'Type': 'Video', 'Index': 0, 'Width': v[0], 'Height': v[1]},
+              {'Type': 'Audio', 'Index': 1},
+            ],
+          },
+      ],
+      SiloWatchPartyManager.libraryNameKey: ?library,
+    };
+
+    test('resolution labels follow the width, so scope films keep their class', () {
+      expect(SiloWatchPartyManager.resolutionLabel(3840, 2160), '4K');
+      expect(SiloWatchPartyManager.resolutionLabel(3840, 1600), '4K');
+      expect(SiloWatchPartyManager.resolutionLabel(1920, 1080), '1080p');
+      expect(SiloWatchPartyManager.resolutionLabel(1920, 800), '1080p');
+      expect(SiloWatchPartyManager.resolutionLabel(1280, 720), '720p');
+      expect(SiloWatchPartyManager.resolutionLabel(720, 576), '576p');
+      expect(SiloWatchPartyManager.resolutionLabel(null, null), isNull);
+    });
+
+    test('year, resolution and library in one line', () {
+      expect(
+        SiloWatchPartyManager.movieDetail(
+          movie(videos: [[1920, 1080]], library: 'Filmy 1080p'),
+        ),
+        '2026 \u00b7 1080p \u00b7 Filmy 1080p',
+      );
+    });
+
+    test('several copies list every resolution, best first', () {
+      expect(
+        SiloWatchPartyManager.movieDetail(
+          movie(videos: [[1920, 1080], [3840, 2160]], library: 'Filmy'),
+        ),
+        '2026 \u00b7 4K / 1080p \u00b7 Filmy',
+      );
+    });
+
+    test('missing parts are left out', () {
+      expect(SiloWatchPartyManager.movieDetail(movie()), '2026');
+      expect(
+        SiloWatchPartyManager.movieDetail(movie(year: null, library: 'Filmy 4K')),
+        'Filmy 4K',
+      );
+      expect(SiloWatchPartyManager.movieDetail(movie(year: null)), isNull);
+    });
+
+    test('an item with its own Width and Height still gets a resolution', () {
+      expect(
+        SiloWatchPartyManager.movieDetail({
+          'Id': 'm',
+          'ProductionYear': 2020,
+          'Width': 3840,
+          'Height': 2160,
+        }),
+        '2020 \u00b7 4K',
+      );
+    });
+  });
 }
