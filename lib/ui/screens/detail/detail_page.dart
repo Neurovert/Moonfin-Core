@@ -453,6 +453,8 @@ mixin DetailPage<T extends StatefulWidget> on State<T> {
     AggregatedItem item,
     DetailSectionVisibility sections, {
     bool weighByText = false,
+    VoidCallback? onLeftEdge,
+    VoidCallback? onRightEdge,
   }) {
     final vm = pageViewModel;
     final hasCrew =
@@ -476,6 +478,8 @@ mixin DetailPage<T extends StatefulWidget> on State<T> {
         firstItemFocusNode: node,
         upTarget: up,
         downTarget: down,
+        onLeftEdge: onLeftEdge,
+        onRightEdge: onRightEdge,
         onRequestFocus: (target) {
           if (target == up) moveUp(node);
           if (target == down) moveDown(node);
@@ -607,7 +611,8 @@ mixin DetailPage<T extends StatefulWidget> on State<T> {
     );
   }
 
-  String? episodeNumber(AggregatedItem item) => item.seasonEpisodeCode;
+  String? episodeNumber(AggregatedItem item) =>
+      item.seasonEpisodeLabel(AppLocalizations.of(context));
 
   /// The season tabs over the episode rail.
   Widget episodesRail(
@@ -616,6 +621,7 @@ mixin DetailPage<T extends StatefulWidget> on State<T> {
     required bool landscape,
     double? maxHeight,
     VoidCallback? onLeftEdge,
+    VoidCallback? onRightEdge,
   }) => MinimalistEpisodesSection(
     key: ValueKey('detail-episodes-${item.id}'),
     viewModel: pageViewModel,
@@ -629,6 +635,7 @@ mixin DetailPage<T extends StatefulWidget> on State<T> {
       return true;
     },
     onLeftEdge: onLeftEdge,
+    onRightEdge: onRightEdge,
   );
 
   /// A show that's only in Seerr, its seasons as cards that each open the

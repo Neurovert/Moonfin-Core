@@ -4,6 +4,7 @@ import '../data/models/aggregated_item.dart';
 import '../preference/user_preferences.dart';
 import '../syncplay/syncplay_manager.dart';
 import '../util/platform_detection.dart';
+import '../watch_party/silo_watch_party_manager.dart';
 
 class ExternalPlayerPolicy {
   static const Set<String> _supportedTypes = {
@@ -45,8 +46,15 @@ class ExternalPlayerPolicy {
     if (!getIt<UserPreferences>().get(UserPreferences.useExternalPlayer)) {
       return false;
     }
-    return !getIt.isRegistered<SyncPlayManager>() ||
-        !getIt<SyncPlayManager>().state.enabled;
+    // SyncPlay and a Watch Party both need Moonfin's own player: it is the
+    // one that follows the room and shows the audio and subtitle buttons.
+    final syncPlayOn =
+        getIt.isRegistered<SyncPlayManager>() &&
+        getIt<SyncPlayManager>().state.enabled;
+    final partyPlaying =
+        getIt.isRegistered<SiloWatchPartyManager>() &&
+        getIt<SiloWatchPartyManager>().controlsPlayback;
+    return !syncPlayOn && !partyPlaying;
   }
 
   /// Whether the external player setting sends [items] there on its own,

@@ -314,6 +314,11 @@ class AppLocalizationsDa extends AppLocalizations {
       'Klassisk er det oprindelige centrerede Moonfin-layout. Moderne er et responsivt, filmisk layout.';
 
   @override
+  String detailScreenStyleTreeDescription(String themeName) {
+    return 'Used for music, books and playlists while $themeName\'s layout is on';
+  }
+
+  @override
   String get detailScreenStyleMoonfin => 'Klassisk';
 
   @override
@@ -2311,6 +2316,12 @@ class AppLocalizationsDa extends AppLocalizations {
   String get unknown => 'Ukendt';
 
   @override
+  String get unknownSize => 'Unknown Size';
+
+  @override
+  String get unknownCodec => 'Unknown Codec';
+
+  @override
   String get playbackInformation => 'Afspilningsoplysninger';
 
   @override
@@ -3118,7 +3129,7 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String seasonEpisodeRangeLabel(int season, int first, int last) {
-    return 'S$season E$first-$last';
+    return 'S$season:E$first-$last';
   }
 
   @override
@@ -5023,7 +5034,7 @@ class AppLocalizationsDa extends AppLocalizations {
   String get showDownloadsButton => 'Show Downloads Button';
 
   @override
-  String get showLibrariesInToolbar => 'Vis biblioteker i værktøjslinjen';
+  String get showLibrariesInButton => 'Vis biblioteker i værktøjslinjen';
 
   @override
   String get showLibrariesIndividually => 'Show Libraries Individually';
@@ -16201,6 +16212,16 @@ class AppLocalizationsDa extends AppLocalizations {
       'Sorteringsindstillinger for afspilningsliste';
 
   @override
+  String playlistSortPill(String sort) {
+    return 'Sort: $sort';
+  }
+
+  @override
+  String playlistFilterPill(String filter) {
+    return 'Filter: $filter';
+  }
+
+  @override
   String get resetSort => 'Nulstil sortering';
 
   @override
@@ -16805,16 +16826,6 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String get marqueePartOf => 'Part of';
-
-  @override
-  String marqueeSeasonEpisode(int season, int episode) {
-    return 'S$season · E$episode';
-  }
-
-  @override
-  String marqueeSeasonEpisodeRange(int season, int first, int last) {
-    return 'S$season · E$first-$last';
-  }
 
   @override
   String marqueeEpisodeNumber(int episode) {
@@ -17584,6 +17595,21 @@ class AppLocalizationsDa extends AppLocalizations {
       'Player routing, external players, and mpv';
 
   @override
+  String get advancedPlaybackOpenInExternalPlayer => 'Open in External Player';
+
+  @override
+  String get advancedPlaybackTranscodeHigh =>
+      'Transcode Stream: High Quality (1080p)';
+
+  @override
+  String get advancedPlaybackTranscodeMedium =>
+      'Transcode Stream: Medium Quality (720p)';
+
+  @override
+  String get advancedPlaybackTranscodeLow =>
+      'Transcode Stream: Low Quality (480p)';
+
+  @override
   String get settingsAccountSubtitle =>
       'Sign-in, PIN code, Kids Mode, parental controls, and settings sync';
 
@@ -18247,7 +18273,7 @@ class AppLocalizationsDa extends AppLocalizations {
 
   @override
   String recordPromptSameEpisode(int season, int episode) {
-    return 'Same episode (S${season}E$episode)';
+    return 'Same episode (S$season:E$episode)';
   }
 
   @override
@@ -20319,4 +20345,28 @@ class AppLocalizationsDa extends AppLocalizations {
   @override
   String get subtitleSyncStillRunning =>
       'The server is still syncing. The new timing shows the next time the subtitles load.';
+
+  @override
+  String get favoriteMoviesRow => 'Favorite Movies';
+
+  @override
+  String get favoriteSeriesRow => 'Favorite Series';
+
+  @override
+  String get favoriteEpisodesRow => 'Favorite Episodes';
+
+  @override
+  String get favoritePeopleRow => 'Favorite People';
+
+  @override
+  String get favoriteArtistsRow => 'Favorite Artists';
+
+  @override
+  String get favoriteMusicVideosRow => 'Favorite Music Videos';
+
+  @override
+  String get favoriteAlbumsRow => 'Favorite Albums';
+
+  @override
+  String get favoriteSongsRow => 'Favorite Songs';
 }

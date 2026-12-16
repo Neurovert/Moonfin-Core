@@ -48,6 +48,12 @@ class _ItemsApi extends Fake implements ItemsApi {
   Map<String, dynamic> item = _movie;
   List<Map<String, dynamic>> ancestors = const [];
 
+  /// What a collection named by id holds.
+  Map<String, List<Map<String, dynamic>>> children = {};
+
+  /// Every episode of the show on the page.
+  List<Map<String, dynamic>> episodes = const [];
+
   @override
   Future<List<Map<String, dynamic>>> getAncestors(String itemId) async =>
       ancestors;
@@ -64,6 +70,21 @@ class _ItemsApi extends Fake implements ItemsApi {
 
   @override
   dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName == #getEpisodes) {
+      return Future<Map<String, dynamic>>.value({
+        'Items': episodes,
+        'TotalRecordCount': episodes.length,
+      });
+    }
+    final held = invocation.memberName == #getItems
+        ? children[invocation.namedArguments[#parentId]]
+        : null;
+    if (held != null) {
+      return Future<Map<String, dynamic>>.value({
+        'Items': held,
+        'TotalRecordCount': held.length,
+      });
+    }
     if (invocation.memberName == #getItems &&
         invocation.namedArguments[#parentId] == 'box-1') {
       return Future<Map<String, dynamic>>.value({
@@ -203,6 +224,8 @@ void main() {
     when(() => offline.getItem(any())).thenAnswer((_) async => null);
     when(() => offline.getSeriesEpisodes(any()))
         .thenAnswer((_) async => const []);
+    when(() => offline.getSeasonEpisodes(any()))
+        .thenAnswer((_) async => const []);
     final playback = _PlaybackManager();
     when(() => playback.state).thenReturn(PlayerState());
     when(() => playback.queueService).thenReturn(QueueService());
@@ -299,10 +322,14 @@ void main() {
     await settleFocus(tester);
   }
 
-  Future<void> crawl(WidgetTester tester) async {
+  Future<void> crawl(
+    WidgetTester tester, {
+    Future<void> Function()? repump,
+  }) async {
     final problems = await crawlFocus(
       tester,
       screen: find.byType(ItemDetailScreen),
+      repump: repump,
     );
     expect(problems, isEmpty, reason: problems.join('\n'));
   }
@@ -372,6 +399,78 @@ void main() {
     expect(find.byType(DetailMetadataSection), findsOneWidget);
     await crawl(tester);
   });
+
+  // A show with one season still gets a season tab that opens the season
+  // page on OK, so Up from its episodes has to reach it.
+  final oneSeason = [
+    for (var i = 1; i <= 3; i++)
+      {
+        'Id': 'ep-$i',
+        'Name': 'Episode $i',
+        'Type': 'Episode',
+        'IndexNumber': i,
+        'ParentIndexNumber': 1,
+        'SeasonId': 'season-1',
+        'SeriesId': 'item-1',
+      },
+  ];
+  final show = {..._fullMovie, 'Type': 'Series', 'ChildCount': 1};
+
+  for (final style in [
+    DetailScreenStyle.minimalist,
+    DetailScreenStyle.nouveau,
+    DetailScreenStyle.stage,
+    DetailScreenStyle.premiere,
+    null,
+  ]) {
+    final name = style?.name ?? 'the fixture tv tree';
+    Future<void> pumpShow(WidgetTester tester) async {
+      itemsApi.episodes = oneSeason;
+      await pumpDetails(
+        tester,
+        ThemeRegistry.moonfinId,
+        style ?? DetailScreenStyle.stage,
+        item: show,
+        spec: style == null
+            ? _withTree(ThemeRegistry.moonfinId, trees['tv'] as Object)
+            : null,
+      );
+    }
+
+    testWidgets('a one-season show on $name', (tester) async {
+      await pumpShow(tester);
+      expect(find.text('Season 1'), findsOneWidget);
+      await crawl(tester, repump: () async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpShow(tester);
+      });
+    });
+
+    testWidgets('Up from a one-season show\'s episodes on $name reaches the '
+        'season tab, which opens the season', (tester) async {
+      await pumpShow(tester);
+      final episodes = switch (style) {
+        DetailScreenStyle.minimalist => 'MinimalistEpisodes',
+        DetailScreenStyle.nouveau => 'LockedFocusRow:nouveau-episodes-',
+        _ => 'detail-episodes',
+      };
+      FocusManager.instance.rootScope.descendants
+          .firstWhere((node) => node.debugLabel?.startsWith(episodes) == true)
+          .requestFocus();
+      await settleFocus(tester);
+      for (final key in [
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.select,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await settleFocus(tester);
+      }
+      expect(
+        tester.widget<ItemDetailScreen>(find.byType(ItemDetailScreen)).itemId,
+        'season-1',
+      );
+    });
+  }
 
   testWidgets('the fixture tv tree beside a sidebar', (tester) async {
     await pumpDetails(
@@ -486,4 +585,112 @@ void main() {
 
     await expectBackPops(tester, find.byType(ItemDetailScreen), from: play);
   });
+
+  testWidgets('Up from Frost Play stays put with nothing above it', (
+    tester,
+  ) async {
+    await pumpDetails(
+      tester,
+      ThemeRegistry.moonfinId,
+      DetailScreenStyle.frost,
+      item: {..._movie}..remove('Overview'),
+    );
+    final play = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await settleFocus(tester);
+    expect(FocusManager.instance.primaryFocus, play);
+  });
+
+  testWidgets('Right off the last Modern button lands on the first tab', (
+    tester,
+  ) async {
+    await prefs.set(UserPreferences.detailExpandedTabs, false);
+    await pumpDetails(
+      tester,
+      ThemeRegistry.moonfinId,
+      DetailScreenStyle.modern,
+      item: _fullMovie,
+    );
+    for (var i = 0; i < 12; i++) {
+      if (FocusManager.instance.primaryFocus?.debugLabel == 'tab_0') break;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await settleFocus(tester);
+    }
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'tab_0');
+  });
+
+  testWidgets('Modern box set Cast skips a first title with no cast', (
+    tester,
+  ) async {
+    itemsApi.children = {
+      'item-1': [
+        {'Id': 'm-1', 'Name': 'No Cast', 'Type': 'Movie'},
+        {
+          'Id': 'm-2',
+          'Name': 'With Cast',
+          'Type': 'Movie',
+          'People': [
+            {'Name': 'Actor', 'Id': 'p-1', 'Type': 'Actor', 'Role': 'Role'},
+          ],
+        },
+      ],
+    };
+    await pumpDetails(
+      tester,
+      ThemeRegistry.moonfinId,
+      DetailScreenStyle.modern,
+      item: const {'Id': 'item-1', 'Name': 'A Collection', 'Type': 'BoxSet'},
+    );
+    for (final key in [
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowDown,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await settleFocus(tester);
+    }
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'castFirst');
+  });
+
+  testWidgets('Marquee calls a collection of movies and shows Items', (
+    tester,
+  ) async {
+    itemsApi.children = {
+      'item-1': [
+        {'Id': 'm-1', 'Name': 'A Film', 'Type': 'Movie'},
+        {'Id': 's-1', 'Name': 'A Show', 'Type': 'Series'},
+      ],
+    };
+    await pumpDetails(
+      tester,
+      ThemeRegistry.moonfinId,
+      DetailScreenStyle.marquee,
+      item: const {'Id': 'item-1', 'Name': 'A Collection', 'Type': 'BoxSet'},
+    );
+    expect(find.textContaining('Items'), findsOneWidget);
+    expect(find.textContaining('Movies'), findsNothing);
+  });
+
+  for (final type in ['Season', 'Photo']) {
+    testWidgets('Down from a Classic $type overview comes back to Play', (
+      tester,
+    ) async {
+      await pumpDetails(
+        tester,
+        ThemeRegistry.moonfinId,
+        DetailScreenStyle.classic,
+        item: {..._fullMovie, 'Type': type},
+      );
+      final play = FocusManager.instance.primaryFocus;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await settleFocus(tester);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'detailHeaderOverview',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await settleFocus(tester);
+      expect(FocusManager.instance.primaryFocus, play);
+    });
+  }
 }

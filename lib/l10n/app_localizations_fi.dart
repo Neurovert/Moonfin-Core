@@ -204,26 +204,26 @@ class AppLocalizationsFi extends AppLocalizations {
   String get profilePictureFailed => 'Profiilikuvaa ei voitu päivittää';
 
   @override
-  String get avatarPickerTitle => 'Choose an avatar';
+  String get avatarPickerTitle => 'Valitse avatar';
 
   @override
   String get avatarPickerSubtitle =>
-      'This becomes your profile picture on this server.';
+      'Tästä tulee profiilikuvasi tällä palvelimella.';
 
   @override
   String get avatarPickerPeople => 'Henkilöt';
 
   @override
-  String get avatarPickerAnimals => 'Animals';
+  String get avatarPickerAnimals => 'Eläimet';
 
   @override
-  String get avatarPickerUse => 'Use this avatar';
+  String get avatarPickerUse => 'Käytä tätä avataria';
 
   @override
-  String get avatarPickerUpdated => 'Profile picture updated';
+  String get avatarPickerUpdated => 'Profiilikuva päivitetty';
 
   @override
-  String get avatarPickerUploadPhoto => 'Upload a photo';
+  String get avatarPickerUploadPhoto => 'Lataa valokuva';
 
   @override
   String get avatarPickerNow => 'Nyt';
@@ -232,10 +232,10 @@ class AppLocalizationsFi extends AppLocalizations {
   String get avatarPickerNew => 'Uusi';
 
   @override
-  String get avatarPickerYourPicture => 'Your picture now';
+  String get avatarPickerYourPicture => 'Kuvasi nyt';
 
   @override
-  String get avatarPickerKeepCurrent => 'Keep your current picture';
+  String get avatarPickerKeepCurrent => 'Säilytä nykyinen kuvasi';
 
   @override
   String get addUser => 'Lisää Käyttäjä';
@@ -313,6 +313,11 @@ class AppLocalizationsFi extends AppLocalizations {
   @override
   String get detailScreenStyleSubtitle =>
       'Miltä elokuva tai sarja näyttää, kun sen avaa.';
+
+  @override
+  String detailScreenStyleTreeDescription(String themeName) {
+    return 'Käytetään musiikin, kirjojen ja soittolistojen kuunteluun, kun $themeName:n ulkoasu on käytössä';
+  }
 
   @override
   String get detailScreenStyleMoonfin => 'Klassinen';
@@ -2319,6 +2324,12 @@ class AppLocalizationsFi extends AppLocalizations {
   String get unknown => 'Tuntematon';
 
   @override
+  String get unknownSize => 'Unknown Size';
+
+  @override
+  String get unknownCodec => 'Unknown Codec';
+
+  @override
   String get playbackInformation => 'Toistotiedot';
 
   @override
@@ -3140,7 +3151,7 @@ class AppLocalizationsFi extends AppLocalizations {
 
   @override
   String episodeRangeLabel(int first, int last) {
-    return 'Episode $first-$last';
+    return 'Jakso $first-$last';
   }
 
   @override
@@ -5049,7 +5060,7 @@ class AppLocalizationsFi extends AppLocalizations {
   String get showDownloadsButton => 'Näytä Latauspainike';
 
   @override
-  String get showLibrariesInToolbar => 'Näytä Kirjastot Työkalupalkissa';
+  String get showLibrariesInButton => 'Näytä kirjastot painike';
 
   @override
   String get showLibrariesIndividually => 'Näytä kirjastot erikseen';
@@ -12525,7 +12536,7 @@ class AppLocalizationsFi extends AppLocalizations {
   String get contextMenuRemoveFromFavorites => 'Poista suosikeista';
 
   @override
-  String get contextMenuGoToSeason => 'Go to Season';
+  String get contextMenuGoToSeason => 'Siirry kauteen';
 
   @override
   String get contextMenuGoToSeries => 'Siirry sarjaan';
@@ -16326,6 +16337,16 @@ class AppLocalizationsFi extends AppLocalizations {
   String get playlistSortOptions => 'Soittolistan järjestysasetukset';
 
   @override
+  String playlistSortPill(String sort) {
+    return 'Sort: $sort';
+  }
+
+  @override
+  String playlistFilterPill(String filter) {
+    return 'Filter: $filter';
+  }
+
+  @override
   String get resetSort => 'Palauta järjestys';
 
   @override
@@ -16934,16 +16955,6 @@ class AppLocalizationsFi extends AppLocalizations {
 
   @override
   String get marqueePartOf => 'Osa';
-
-  @override
-  String marqueeSeasonEpisode(int season, int episode) {
-    return 'S$season · E$episode';
-  }
-
-  @override
-  String marqueeSeasonEpisodeRange(int season, int first, int last) {
-    return 'S$season · E$first-$last';
-  }
 
   @override
   String marqueeEpisodeNumber(int episode) {
@@ -17722,6 +17733,21 @@ class AppLocalizationsFi extends AppLocalizations {
   @override
   String get advancedPlaybackSubtitle =>
       'Soittimen reititys, ulkoiset soittimet ja mpv';
+
+  @override
+  String get advancedPlaybackOpenInExternalPlayer => 'Open in External Player';
+
+  @override
+  String get advancedPlaybackTranscodeHigh =>
+      'Transcode Stream: High Quality (1080p)';
+
+  @override
+  String get advancedPlaybackTranscodeMedium =>
+      'Transcode Stream: Medium Quality (720p)';
+
+  @override
+  String get advancedPlaybackTranscodeLow =>
+      'Transcode Stream: Low Quality (480p)';
 
   @override
   String get settingsAccountSubtitle =>
@@ -20486,4 +20512,28 @@ class AppLocalizationsFi extends AppLocalizations {
   @override
   String get subtitleSyncStillRunning =>
       'Palvelin synkronoi edelleen. Uusi ajoitus osoittaa, milloin tekstitykset ladataan seuraavan kerran.';
+
+  @override
+  String get favoriteMoviesRow => 'Favorite Movies';
+
+  @override
+  String get favoriteSeriesRow => 'Favorite Series';
+
+  @override
+  String get favoriteEpisodesRow => 'Favorite Episodes';
+
+  @override
+  String get favoritePeopleRow => 'Favorite People';
+
+  @override
+  String get favoriteArtistsRow => 'Favorite Artists';
+
+  @override
+  String get favoriteMusicVideosRow => 'Favorite Music Videos';
+
+  @override
+  String get favoriteAlbumsRow => 'Favorite Albums';
+
+  @override
+  String get favoriteSongsRow => 'Favorite Songs';
 }

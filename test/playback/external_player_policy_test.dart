@@ -5,7 +5,18 @@ import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:moonfin/data/models/aggregated_item.dart';
 import 'package:moonfin/playback/external_player_policy.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/watch_party/silo_watch_party_manager.dart';
+import 'package:playback_core/playback_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _NoPlayback extends Fake implements PlaybackManager {}
+
+class _InParty extends SiloWatchPartyManager {
+  _InParty() : super(_NoPlayback());
+
+  @override
+  bool get controlsPlayback => true;
+}
 
 AggregatedItem _item(String type) => AggregatedItem(
   id: type,
@@ -57,6 +68,13 @@ void main() {
   test('only Android hands playback to an external player', () async {
     await prefs.set(UserPreferences.useExternalPlayer, true);
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    expect(_covers(['Movie']), isFalse);
+  });
+
+  test('a playing Watch Party stays in the built-in player', () async {
+    await prefs.set(UserPreferences.useExternalPlayer, true);
+    expect(_covers(['Movie']), isTrue);
+    GetIt.instance.registerSingleton<SiloWatchPartyManager>(_InParty());
     expect(_covers(['Movie']), isFalse);
   });
 }

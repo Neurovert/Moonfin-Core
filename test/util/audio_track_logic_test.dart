@@ -224,7 +224,18 @@ void main() {
       expect(index, 1); // default track Index 1
     });
 
-    test('preferDefaultAudioTrack = true prioritizes IsDefault track regardless of language match', () {
+    test('preferDefaultAudioTrack = true uses the default track while no language is chosen', () {
+      final index = computeEffectiveAudioIndex(
+        audioStreams: testStreams,
+        preferredAudioLanguage: 'auto',
+        fallbackAudioLanguage: 'spa',
+        preferDefaultAudioTrack: true,
+        preferAudioDescription: false,
+      );
+      expect(index, 0); // fre has IsDefault == true, SPA does not.
+    });
+
+    test('an explicit language beats preferDefaultAudioTrack', () {
       final index = computeEffectiveAudioIndex(
         audioStreams: testStreams,
         preferredAudioLanguage: 'spa',
@@ -232,7 +243,7 @@ void main() {
         preferDefaultAudioTrack: true,
         preferAudioDescription: false,
       );
-      expect(index, 0); // fre has IsDefault == true, SPA does not.
+      expect(index, 2); // Spanish chosen, French is only the file default.
     });
 
     test('preferDefaultAudioTrack = false prioritizes language match over default track', () {
@@ -532,6 +543,119 @@ void main() {
         preferAudioDescription: false,
       );
       expect(index, 2);
+    });
+  });
+
+  group('original language and server default', () {
+    Map<String, dynamic> a(int i, String lang,
+            {bool def = false, int ch = 2, String? title}) =>
+        {
+          'Type': 'Audio',
+          'Index': i,
+          'Language': lang,
+          'IsDefault': def,
+          'Channels': ch,
+          'Title': ?title,
+        };
+
+    int? pick(
+      List<Map<String, dynamic>> streams, {
+      String preferred = 'originallanguage',
+      String fallback = '',
+      bool preferDefault = false,
+      String? original,
+    }) => computeEffectiveAudioIndex(
+      audioStreams: streams,
+      preferredAudioLanguage: preferred,
+      fallbackAudioLanguage: fallback,
+      preferDefaultAudioTrack: preferDefault,
+      preferAudioDescription: false,
+      originalLanguage: original,
+    );
+
+    // Official Competition: Italian dub flagged default, Spanish original.
+    final competition = [a(1, 'ita', def: true, ch: 6), a(2, 'spa', ch: 2)];
+
+    test('original es matches a spa track even though the dub is default and has more channels', () {
+      expect(pick(competition, original: 'es'), 2);
+    });
+
+    test('original given as a name or three-letter code matches', () {
+      expect(pick(competition, original: 'Spanish'), 2);
+      expect(pick(competition, original: 'spa'), 2);
+      expect(pick(competition, original: 'es-ES'), 2);
+    });
+
+    test('B and T variants match (fre/fra, ger/deu, chi/zho)', () {
+      expect(pick([a(0, 'eng', def: true, ch: 6), a(1, 'fre')], original: 'fr'), 1);
+      expect(pick([a(0, 'eng', def: true, ch: 6), a(1, 'fra')], original: 'fre'), 1);
+      expect(pick([a(0, 'eng', def: true, ch: 6), a(1, 'ger')], original: 'de'), 1);
+      expect(pick([a(0, 'eng', def: true, ch: 6), a(1, 'chi')], original: 'zh'), 1);
+      expect(pick([a(0, 'eng', def: true, ch: 6), a(1, 'zho')], original: 'chi'), 1);
+    });
+
+    test('original language ranks before channel count, channels only break ties inside it', () {
+      final streams = [a(0, 'eng', ch: 8), a(1, 'jpn', ch: 2), a(2, 'jpn', ch: 6)];
+      expect(pick(streams, original: 'ja'), 2);
+    });
+
+    test('IsOriginal flag is honoured', () {
+      final streams = [
+        a(0, 'ita', def: true, ch: 6),
+        {...a(1, 'und'), 'IsOriginal': true},
+      ];
+      expect(pick(streams), 1);
+    });
+
+    test('original language wins over preferDefaultAudioTrack', () {
+      expect(pick(competition, original: 'es', preferDefault: true), 2);
+    });
+
+    test('explicit pol wins over the file default and the original', () {
+      final streams = [
+        a(1, 'ita', def: true, ch: 6),
+        a(2, 'spa'),
+        a(3, 'pol'),
+      ];
+      expect(
+        pick(streams, preferred: 'pol', preferDefault: true, original: 'es'),
+        3,
+      );
+      expect(
+        pick(streams, preferred: 'pol', preferDefault: false, original: 'es'),
+        3,
+      );
+    });
+
+    test('commentary is skipped when detectable', () {
+      final streams = [
+        a(0, 'spa', ch: 6, title: 'Comentario del director'),
+        a(1, 'spa', ch: 2),
+        a(2, 'ita', def: true),
+      ];
+      expect(pick(streams, original: 'es'), 1);
+      final pl = [
+        a(0, 'pol', ch: 6, title: 'Komentarz reżysera'),
+        a(1, 'pol', ch: 2),
+      ];
+      expect(pick(pl, preferred: 'pol'), 1);
+    });
+
+    test('untagged original falls back to the file default, which a normaliser sets to the original', () {
+      final streams = [a(1, 'spa', def: true, ch: 2), a(2, 'ita', ch: 6)];
+      expect(pick(streams, original: null), 1);
+      expect(pick(streams, preferred: 'auto'), 1);
+    });
+
+    test('languageToIso3 normalises codes and names', () {
+      expect(languageToIso3('es'), 'spa');
+      expect(languageToIso3('FRE'), 'fra');
+      expect(languageToIso3('Spanish; Castilian'), 'spa');
+      expect(languageToIso3('pt-BR'), 'por');
+      expect(languageToIso3('cn'), 'zho');
+      expect(languageToIso3('und'), isNull);
+      expect(languageToIso3(''), isNull);
+      expect(languageToIso3(null), isNull);
     });
   });
 }

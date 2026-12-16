@@ -683,18 +683,23 @@ class PluginSyncService extends ChangeNotifier {
             _serverSyncKey(client, serverId: serverId),
           );
       if (_prefs.get(syncInitializedPref)) {
-        if (_prefs.get(UserPreferences.pluginSyncEnabled) &&
-            availability == _PluginAvailabilityStatus.available) {
+        final syncEnabled = _prefs.get(UserPreferences.pluginSyncEnabled);
+        if (availability == _PluginAvailabilityStatus.available) {
+          // Themes and the stream run with sync off too. Only the settings
+          // wait on the sync switch.
           await _refreshCustomThemes(client, serverId: serverId);
 
-          final profile = syncProfile;
-          final resolved = await _fetchResolvedProfile(client, profile);
-          if (resolved != null) {
-            await _applyServerSettings(client, profile, resolved);
+          if (syncEnabled) {
+            final profile = syncProfile;
+            final resolved = await _fetchResolvedProfile(client, profile);
+            if (resolved != null) {
+              await _applyServerSettings(client, profile, resolved);
+            }
           }
 
           unawaited(_startSettingsStream(client));
-        } else if (!_prefs.get(UserPreferences.pluginSyncEnabled) ||
+        }
+        if (!syncEnabled ||
             availability == _PluginAvailabilityStatus.unavailable) {
           await _carryTvDownloadOptIn(client);
         }
@@ -780,8 +785,7 @@ class PluginSyncService extends ChangeNotifier {
           return;
         }
 
-        if (!_pluginAvailable ||
-            !_prefs.get(UserPreferences.pluginSyncEnabled)) {
+        if (!_pluginAvailable) {
           return;
         }
 
@@ -882,6 +886,10 @@ class PluginSyncService extends ChangeNotifier {
       return;
     }
 
+    if (!_prefs.get(UserPreferences.pluginSyncEnabled)) {
+      return;
+    }
+
     final profile = syncProfile;
     final resolved = await _fetchResolvedProfile(client, profile);
     if (resolved == null) {
@@ -903,7 +911,9 @@ class PluginSyncService extends ChangeNotifier {
     if (!client.features.supportsPluginSettingsStream) return;
     if (PreviewMode.active) return;
 
-    if (!_pluginAvailable || !_prefs.get(UserPreferences.pluginSyncEnabled)) {
+    // This runs with sync off too, since the stream also carries theme
+    // changes. The dispatcher skips settings while sync is off.
+    if (!_pluginAvailable) {
       return;
     }
 
@@ -1816,7 +1826,24 @@ class PluginSyncService extends ChangeNotifier {
     }
   }
 
-  Future<List<ThemeSpec>> _loadCachedCustomThemes(
+  /// Registers the cached custom themes of [serverId] before the first frame,
+  /// so a server custom theme draws from launch instead of the built-in theme
+  /// until the sign-in sync reads the same cache. The sync replaces them with
+  /// the server's current list as before.
+  static Future<void> hydrateCachedThemesForStartup(String serverId) async {
+    final id = serverId.trim();
+    if (id.isEmpty) return;
+    try {
+      final baseDirectory = await GetIt.instance<StoragePathService>()
+          .getThemeCacheDir();
+      final specs = await _loadCachedCustomThemes(
+        Directory('${baseDirectory.path}/$id'),
+      );
+      if (specs.isNotEmpty) ThemeRegistry.replaceCustomThemes(specs);
+    } catch (_) {}
+  }
+
+  static Future<List<ThemeSpec>> _loadCachedCustomThemes(
     Directory cacheDirectory,
   ) async {
     final specs = <ThemeSpec>[];
@@ -2493,8 +2520,11 @@ class PluginSyncService extends ChangeNotifier {
     final values = <String, Object>{};
     for (final MapEntry(:key, :value) in merged.entries) {
       if (!themeLayoutKeys.contains(key) || value == null) continue;
-      // A blur may come as a number, and this app carries it as text.
-      final Object wire = value is num ? '$value' : value;
+      // A blur may come as a number, and this app carries it as text. A whole
+      // number goes out as '12', since the text reader drops '12.0'.
+      final Object wire = value is num
+          ? (value == value.roundToDouble() ? '${value.toInt()}' : '$value')
+          : value;
       if (!_layoutValueSupported(key, wire)) continue;
       if (_readLayout({key: wire}).isEmpty) continue;
       values[key] = wire;
@@ -2527,16 +2557,20 @@ class PluginSyncService extends ChangeNotifier {
 
   /// Keeps the values [changes] replace for [restoreThemeLayout], then writes
   /// [changes] like a manual change, in one batch so they push once. With
-  /// [screens] it also turns on the theme's own screen layouts, which stay
-  /// on this device.
+  /// [screens] it also turns on the theme's own screen layouts, and with
+  /// [mediaBar] its media bar layout. Both stay on this device.
   Future<void> applyThemeLayout(
     Map<String, Object> changes, {
     bool screens = false,
+    bool mediaBar = false,
   }) async {
     final local = _buildProfileFromLocal();
     final before = {
       if (screens)
         _screenLayoutsKey: _prefs.get(UserPreferences.themeScreenLayouts),
+      // A screens-only snapshot used to mean one switch controlled both.
+      if (screens || mediaBar)
+        _mediaBarLayoutKey: _prefs.get(UserPreferences.themeMediaBarLayout),
       for (final key in changes.keys) key: local[key],
       if (changes.containsKey('homeBackdropStyle'))
         'homeBackdropEnabled': local['homeBackdropEnabled'],
@@ -2546,12 +2580,14 @@ class PluginSyncService extends ChangeNotifier {
     await _prefs.batchNotifications(() async {
       await _prefs.set(UserPreferences.themeLayoutSnapshot, jsonEncode(before));
       if (screens) await _prefs.set(UserPreferences.themeScreenLayouts, true);
+      if (mediaBar) await _prefs.set(UserPreferences.themeMediaBarLayout, true);
       await _writeLayout(changes);
     });
   }
 
-  // Not a synced key, so the snapshot's readers skip it.
+  // Not synced keys, so the snapshot's readers skip them.
   static const _screenLayoutsKey = 'localThemeScreenLayouts';
+  static const _mediaBarLayoutKey = 'localThemeMediaBarLayout';
 
   /// Writes back what the last theme layout replaced, and forgets it.
   Future<void> restoreThemeLayout() async {
@@ -2567,8 +2603,41 @@ class PluginSyncService extends ChangeNotifier {
       if (snapshot == null) return;
       if (snapshot[_screenLayoutsKey] case final bool screens) {
         await _prefs.set(UserPreferences.themeScreenLayouts, screens);
+        // A snapshot from before the media bar had its own switch holds one
+        // value for both, so the bar follows the screens value back.
+        if (!snapshot.containsKey(_mediaBarLayoutKey)) {
+          await _prefs.set(UserPreferences.themeMediaBarLayout, screens);
+        }
+      }
+      if (snapshot[_mediaBarLayoutKey] case final bool mediaBar) {
+        await _prefs.set(UserPreferences.themeMediaBarLayout, mediaBar);
       }
       await _writeLayout(snapshot);
+    });
+  }
+
+  /// Turns off the tree switches a Keep mine answer declines. A layout already
+  /// saved for [restoreThemeLayout] stays as it is, so Restore still brings
+  /// back what the user had before it. With none saved, both switches are
+  /// saved, so Restore never takes it for an older one-switch snapshot.
+  Future<void> declineThemeLayout({
+    bool screens = false,
+    bool mediaBar = false,
+  }) async {
+    if (!screens && !mediaBar) return;
+    final before = {
+      _screenLayoutsKey: _prefs.get(UserPreferences.themeScreenLayouts),
+      _mediaBarLayoutKey: _prefs.get(UserPreferences.themeMediaBarLayout),
+    };
+    await _prefs.batchNotifications(() async {
+      if (!hasThemeLayoutSnapshot) {
+        await _prefs.set(
+          UserPreferences.themeLayoutSnapshot,
+          jsonEncode(before),
+        );
+      }
+      if (screens) await _prefs.set(UserPreferences.themeScreenLayouts, false);
+      if (mediaBar) await _prefs.set(UserPreferences.themeMediaBarLayout, false);
     });
   }
 

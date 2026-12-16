@@ -208,7 +208,10 @@ class _HomeShellState extends State<_HomeShell>
   /// one's refresh from its own.
   int _returnRefreshes = 0;
 
-  late final _selection = HomeRowSelection(onSelected: _onSelectionSettled);
+  late final _selection = HomeRowSelection(
+    isOnTop: () => _observedRoute?.isCurrent ?? true,
+    onSelected: _onSelectionSettled,
+  );
   final GlobalKey<HomeRowListState> _contentRowsKey =
       GlobalKey<HomeRowListState>();
   Timer? _hoverPauseTimer;
@@ -711,7 +714,7 @@ class _HomeShellState extends State<_HomeShell>
   }
 
   Future<void> _showExitConfirmation(BuildContext context) async {
-    if (!_userPrefs.get(UserPreferences.confirmExit)) {
+    if (!_userPrefs.shouldConfirmExit) {
       await AppExit.closeApp();
       return;
     }
@@ -6635,7 +6638,7 @@ class HomeRowListState extends State<HomeRowList>
                   final Widget? cardSubtitleWidget;
 
           if (item.type == 'Episode') {
-            final episodeInfo = item.seasonEpisodeCode;
+            final episodeInfo = item.seasonEpisodeLabel(l10n);
             cardTitle = item.seriesName ?? item.name;
             if (isRowsV2 && effectiveV2Focused) {
               cardSubtitle = null;
@@ -7424,6 +7427,13 @@ class HomeRowListState extends State<HomeRowList>
       );
       context.push(uri.toString());
     } else {
+      // The plugin names the copy this user can open. Seerr's own record can
+      // point at one that's gone or in a library they don't have.
+      final libraryId = item.rawData['LibraryItemId'] as String?;
+      if (libraryId != null) {
+        context.push(Destinations.item(libraryId));
+        return;
+      }
       final mediaType = item.type == 'Series' || item.type == 'tv'
           ? 'tv'
           : 'movie';

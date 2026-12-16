@@ -40,6 +40,7 @@ import '../../../data/services/seerr/seerr_discover_sliders.dart';
 import '../../../data/utils/bounded_concurrency.dart';
 import '../../../util/calendar_days.dart';
 import '../../../util/date_format_util.dart';
+import '../../../util/episode_labels.dart';
 import '../../../util/game_library.dart';
 import '../../../util/platform_detection.dart';
 import '../../../util/server_section_title.dart';
@@ -1722,23 +1723,20 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
       case HomeSectionType.favoriteMusicVideos:
       case HomeSectionType.favoriteAlbums:
       case HomeSectionType.favoriteSongs:
-        final favoriteFilter = _favoriteFilterForSection(section);
         final rowId = _favoriteRowIdForSection(section);
-        final title = _favoriteTitleForSection(section, l10n);
+        final itemTypes = FavoriteTypeFilter.fromRowId(rowId).itemTypes;
         return [
           _multiServerEnabled
               ? await _multiServerRepo.getAggregatedFavorites(
                   rowId: rowId,
-                  title: title,
-                  includeItemTypes: favoriteFilter.itemTypes,
+                  includeItemTypes: itemTypes,
                   sortBy: favoritesSortBy,
                   sortOrder: favoritesSortOrder,
                 )
               : await _dataSource.loadFavorites(
                   _serverId,
                   rowId: rowId,
-                  title: title,
-                  includeItemTypes: favoriteFilter.itemTypes,
+                  includeItemTypes: itemTypes,
                   sortBy: favoritesSortBy,
                   sortOrder: favoritesSortOrder,
                 ),
@@ -2226,7 +2224,7 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
       case HomeSectionType.favoriteSongs:
         return HomeRow(
           id: _favoriteRowIdForSection(section),
-          title: _favoriteTitleForSection(section, l10n),
+          title: l10n.favorites,
           rowType: HomeRowType.favorites,
           isLoading: true,
         );
@@ -2547,20 +2545,6 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
     }
   }
 
-  static FavoriteTypeFilter _favoriteFilterForSection(HomeSectionType type) {
-    return switch (type) {
-      HomeSectionType.favoriteMovies => FavoriteTypeFilter.movie,
-      HomeSectionType.favoriteSeries => FavoriteTypeFilter.series,
-      HomeSectionType.favoriteEpisodes => FavoriteTypeFilter.episode,
-      HomeSectionType.favoritePeople => FavoriteTypeFilter.person,
-      HomeSectionType.favoriteArtists => FavoriteTypeFilter.musicArtist,
-      HomeSectionType.favoriteMusicVideos => FavoriteTypeFilter.musicVideo,
-      HomeSectionType.favoriteAlbums => FavoriteTypeFilter.musicAlbum,
-      HomeSectionType.favoriteSongs => FavoriteTypeFilter.audio,
-      _ => FavoriteTypeFilter.all,
-    };
-  }
-
   static String _favoriteRowIdForSection(HomeSectionType type) {
     return switch (type) {
       HomeSectionType.favoriteMovies => 'favorites_movies',
@@ -2573,14 +2557,6 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
       HomeSectionType.favoriteSongs => 'favorites_songs',
       _ => 'favorites',
     };
-  }
-
-  static String _favoriteTitleForSection(
-    HomeSectionType type,
-    AppLocalizations l10n,
-  ) {
-    final filter = _favoriteFilterForSection(type);
-    return 'Favorite ${filter.displayName}';
   }
 
   Future<void> _loadResumeAndNextUpInBackground() {
@@ -3289,7 +3265,7 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
       final airDateUtc = DateTime.parse(picked['AirDateUtc'] as String);
       final sNum = picked['SeasonNumber'] as String? ?? '0';
       final eNum = picked['EpisodeNumber'] as String? ?? '0';
-      final episode = 'S$sNum:E$eNum';
+      final episode = seasonEpisodeText(l10n, season: sNum, episode: eNum);
       // Same wording as the Radarr row, so both read "In 3 days (Nov 3)".
       final release = l10n.calendarReleaseIn(
         calendarDaysBetween(now, airDateUtc.toLocal()),
@@ -3434,14 +3410,14 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
     }
   }
 
-  /// Entries written before CacheVerV3 have a different shape, so the marker on
-  /// its own decides staleness. V3 keeps whether each release is already
-  /// downloaded, which older entries lack and were filtered by instead.
+  /// Entries written before CacheVerV4 have a different shape, so the marker on
+  /// its own decides staleness. V4 keeps the library's own id for a title,
+  /// which older entries lack.
   /// Artwork fields are deliberately not checked, because an entry whose poster
   /// is genuinely missing is still valid and refetching it only writes the same
   /// empty value back.
   static bool _isStaleCalendarCache(List<AggregatedItem> items) =>
-      items.any((x) => !x.rawData.containsKey('CacheVerV3'));
+      items.any((x) => !x.rawData.containsKey('CacheVerV4'));
 
   Future<List<AggregatedItem>> _loadRadarrCalendarFromCache() async {
     try {
@@ -3620,7 +3596,8 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
                 'PhysicalRelease': physicalReleaseStr,
                 'CalendarDate': defaultReleaseDate.toIso8601String(),
                 'HasFile': res['hasFile'] == true,
-                'CacheVerV3': true,
+                'LibraryItemId': res['moonfinItemId'],
+                'CacheVerV4': true,
               },
             ),
             date: defaultReleaseDate,
@@ -3678,9 +3655,11 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
             'series': seriesMap,
             'airDate': airDateUtc,
             'episodes': [episode],
+            'libraryItemId': res['moonfinItemId'],
           };
         } else {
           (existing['episodes'] as List).add(episode);
+          existing['libraryItemId'] ??= res['moonfinItemId'];
           final existingAirDate = existing['airDate'] as DateTime;
           if (airDateUtc.isBefore(existingAirDate)) {
             existing['airDate'] = airDateUtc;
@@ -3751,8 +3730,9 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
                 'BackdropPath': backdropPath,
                 'SeerrMediaType': 'tv',
                 'Episodes': episodeInfo['episodes'],
+                'LibraryItemId': episodeInfo['libraryItemId'],
                 'CalendarDate': airDateUtc.toIso8601String(),
-                'CacheVerV3': true,
+                'CacheVerV4': true,
               },
             ),
             date: airDateUtc,
