@@ -1,3 +1,4 @@
+import 'language_codes.dart';
 import 'language_matching.dart';
 
 const _originalLanguagePref = 'originallanguage';
@@ -10,7 +11,7 @@ bool isCommentaryAudioStream(Map<String, dynamic> stream) {
     stream['Name'] as String?,
   ].whereType<String>().map((s) => s.toLowerCase()).join(' ');
   return RegExp(
-    r'\b(commentary|director\s*commentary|commentaries|directors\s*commentary)\b',
+    r'\b(commentary|director\s*commentary|commentaries|directors\s*commentary|komentarz\w*|commentaire\w*|comentario\w*|commento|commenti|kommentar\w*)\b',
   ).hasMatch(titleParts);
 }
 
@@ -39,6 +40,77 @@ bool matchLang(String? streamLanguage, String target) {
   return languageMatchesPreferred(streamLanguage, targetNormalized, targetIso3);
 }
 
+/// The ISO 639-2 code (terminology spelling, so `spa`, `fra`, `deu`, `zho`) for
+/// a language as a library describes it: ISO 639-1 (`es`), ISO 639-2 in either
+/// spelling (`fre`/`fra`), a region tag (`pt-BR`), or an English name
+/// (`Spanish`, `Spanish; Castilian`). Null for empty, undetermined or
+/// unknown values.
+String? languageToIso3(String? language) {
+  final raw = language?.trim().toLowerCase() ?? '';
+  if (raw.isEmpty) return null;
+  const undetermined = {'und', 'zxx', 'mul', 'mis', 'xx', 'unknown'};
+  if (undetermined.contains(raw)) return null;
+  // TMDB tags Cantonese as "cn".
+  if (raw == 'cn') return 'zho';
+
+  final code = normalizeLanguage(raw);
+  if (code.length == 2 || code.length == 3) {
+    final iso3 = toIso3Language(code);
+    if (iso3.length == 3 &&
+        (kIso6392Languages.containsKey(iso3) ||
+            kIso6391To6392.containsValue(iso3)) &&
+        !undetermined.contains(iso3)) {
+      return iso3;
+    }
+  }
+
+  // An English name, possibly with variants ("Spanish; Castilian") or a
+  // qualifier ("Chinese (Simplified)").
+  final names = raw
+      .replaceAll(RegExp(r'\(.*?\)'), '')
+      .split(RegExp(r'[;,/]'))
+      .map((n) => n.trim())
+      .where((n) => n.isNotEmpty);
+  for (final name in names) {
+    for (final entry in kIso6392Languages.entries) {
+      final known = entry.value.toLowerCase();
+      if (known == name ||
+          known.split(RegExp(r'[;,]')).map((n) => n.trim()).contains(name)) {
+        return toIso3Language(entry.key);
+      }
+    }
+  }
+  return null;
+}
+
+bool _streamIsLanguage(Map<String, dynamic> stream, String iso3) {
+  final streamIso3 = languageToIso3(stream['Language'] as String?);
+  return streamIso3 != null && streamIso3 == iso3;
+}
+
+bool _isAutoLanguage(String language) {
+  final t = language.trim().toLowerCase();
+  return t.isEmpty || t == 'auto';
+}
+
+/// The audio track playback starts on.
+///
+/// Order of authority:
+/// 1. A track the viewer picked for this item ([explicitAudioIndex]).
+/// 2. The viewer's language settings: [preferredAudioLanguage], then
+///    [fallbackAudioLanguage]. A language chosen here (a code, or
+///    "originallanguage") beats the file's default flag and the server's
+///    default track. "Original language" uses the item's [originalLanguage]
+///    (a code or a name, matched against the track language whatever the code
+///    spelling) or a track flagged `IsOriginal`, and ranks above channel count.
+/// 3. [preferDefaultAudioTrack] only applies while no language is chosen
+///    ("auto"): then the file's default-flagged track wins. It does not
+///    override an explicit language.
+/// 4. English, then the file's default track (the server's choice, which a
+///    library normaliser can set to the original), then channel count and
+///    index.
+/// Commentary tracks (and audio description unless [preferAudioDescription])
+/// are skipped when another track exists.
 int? computeEffectiveAudioIndex({
   required List<Map<String, dynamic>> audioStreams,
   required String preferredAudioLanguage,
@@ -71,8 +143,9 @@ int? computeEffectiveAudioIndex({
     }
   }
 
-  // 4. Prefer Default Audio Track
-  if (preferDefaultAudioTrack) {
+  // 4. Prefer the file's default track, but only while the viewer has not
+  // chosen an audio language: a language picked in the settings wins.
+  if (preferDefaultAudioTrack && _isAutoLanguage(preferredAudioLanguage)) {
     final defaultTracks = candidates.where((s) => s['IsDefault'] == true).toList();
     if (defaultTracks.isNotEmpty) {
       return _rankAudioCandidates(defaultTracks, preferDefaultAudioTrack, preferAudioDescription)['Index'] as int?;
@@ -101,15 +174,16 @@ int? computeEffectiveAudioIndex({
     return _rankAudioCandidates(matches, preferDefaultAudioTrack, preferAudioDescription)['Index'] as int?;
   }
 
+  final originalIso3 = languageToIso3(originalLanguage);
+
   // 5-6. Match preferred language, then fallback language
   for (final language in [preferredAudioLanguage, fallbackAudioLanguage]) {
     if (language.trim().toLowerCase() == _originalLanguagePref) {
       final originalFlagged = candidates.where((s) => s['IsOriginal'] == true).toList();
       if (originalFlagged.isNotEmpty) return preferRemembered(originalFlagged);
-      if (originalLanguage != null && originalLanguage.trim().isNotEmpty) {
-        final originalMatches = candidates
-            .where((s) => matchLang(s['Language'], originalLanguage))
-            .toList();
+      if (originalIso3 != null) {
+        final originalMatches =
+            candidates.where((s) => _streamIsLanguage(s, originalIso3)).toList();
         if (originalMatches.isNotEmpty) return preferRemembered(originalMatches);
       }
       continue;
@@ -122,8 +196,9 @@ int? computeEffectiveAudioIndex({
   final englishMatches = candidates.where((s) => matchLang(s['Language'], 'eng')).toList();
   if (englishMatches.isNotEmpty) return preferRemembered(englishMatches);
 
-  // 8. Fall back to default track or first candidate
-  return _rankAudioCandidates(candidates, preferDefaultAudioTrack, preferAudioDescription)['Index'] as int?;
+  // 8. Nothing matched: the file's default track (what the server, or a
+  // library normaliser, chose), then the usual ranking.
+  return _rankAudioCandidates(candidates, true, preferAudioDescription)['Index'] as int?;
 }
 
 String? _trackTitle(Map<String, dynamic> stream) {
