@@ -1237,9 +1237,10 @@ class _VotePanelState extends State<_VotePanel> {
                 contentPadding: EdgeInsets.zero,
                 leading: _Poster(contentId: movie['Id'] as String, width: 40),
                 title: Text(movie['Name'] as String? ?? ''),
-                subtitle: movie['ProductionYear'] == null
-                    ? null
-                    : Text('${movie['ProductionYear']}'),
+                subtitle: switch (SiloWatchPartyManager.movieDetail(movie)) {
+                  final detail? => Text(detail),
+                  null => null,
+                },
                 trailing: TextButton.icon(
                   icon: const Icon(Icons.add),
                   label: Text(l10n.add),
